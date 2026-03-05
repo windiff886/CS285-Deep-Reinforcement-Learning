@@ -1,0 +1,144 @@
+\documentclass[11pt]{article}
+
+\usepackage[letterpaper, margin=1in]{geometry}
+\usepackage{amsmath, amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{float}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    urlcolor=blue,
+    citecolor=blue
+}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.6em}
+
+\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
+\newcommand{\placeholderfigure}[2][0.85\textwidth]{%
+    \fbox{%
+        \parbox[c][2.1in][c]{#1}{\centering #2}
+    }%
+}
+
+\title{CS285 (Fall 2023) Homework 1 Report\\Imitation Learning}
+\author{
+    Name: \underline{\hspace{4cm}} \\
+    SID: \underline{\hspace{4cm}} \\
+    Email: \underline{\hspace{5cm}}
+}
+\date{}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+\section{Analysis}
+\subsection{1.1 State Distribution Shift Bound}
+\paragraph{Q1.1.}
+Let $E_t$ be the event that the learned policy disagrees with the expert at time $t$:
+\[
+E_t \;\;:=\;\; \{\pi_\theta(s_t)\neq \pi^*(s_t)\}.
+\]
+From the assumption,
+\[
+\frac1T\sum_{t=1}^T \mathbb{E}_{s_t\sim p_{\pi^*}(s_t)}\!\left[\Pr\!\big(\pi_\theta(s_t)\neq \pi^*(s_t)\mid s_t\big)\right]
+=\frac1T\sum_{t=1}^T \Pr(E_t)\;\le\;\varepsilon,
+\]
+hence
+\begin{equation}
+\sum_{t=1}^T \Pr(E_t)\;\le\;T\varepsilon. \label{eq:sumEt}
+\end{equation}
+
+Fix any time step $t\in\{1,\dots,T\}$. Couple the two rollouts so that they use the \emph{same} environment randomness, and note that if no mistake occurs in the first $t$ steps (i.e., $\cap_{i=1}^t E_i^c$), then the two trajectories coincide up to time $t$, so in particular $s_t$ is identical under $\pi_\theta$ and $\pi^*$. Therefore, the probability that the coupled states differ at time $t$ is at most the probability that at least one mistake happened before (or at) time $t$:
+\[
+\Pr\big(s_t^{(\pi_\theta)}\neq s_t^{(\pi^*)}\big)\;\le\;\Pr\Big(\bigcup_{i=1}^t E_i\Big).
+\]
+By the standard coupling bound for total variation,
+\[
+\|p_{\pi_\theta}(s_t)-p_{\pi^*}(s_t)\|_1 \;=\; 2\,\mathrm{TV}\!\left(p_{\pi_\theta}(s_t),p_{\pi^*}(s_t)\right)
+\;\le\;2\,\Pr\big(s_t^{(\pi_\theta)}\neq s_t^{(\pi^*)}\big)
+\;\le\;2\,\Pr\Big(\bigcup_{i=1}^t E_i\Big).
+\]
+Apply the union bound and then \eqref{eq:sumEt}:
+\[
+\Pr\Big(\bigcup_{i=1}^t E_i\Big)\;\le\;\sum_{i=1}^t \Pr(E_i)
+\;\le\;\sum_{i=1}^T \Pr(E_i)
+\;\le\;T\varepsilon.
+\]
+Combining the above inequalities yields, for every fixed $t$,
+\[
+\sum_{s_t}\big|p_{\pi_\theta}(s_t)-p_{\pi^*}(s_t)\big|
+\;=\;\|p_{\pi_\theta}(s_t)-p_{\pi^*}(s_t)\|_1
+\;\le\;2T\varepsilon.
+\]
+
+
+\subsection{1.2 Return Gap Bound}
+
+Assume the reward is state-dependent and bounded as $|r(s_t)|\le R_{\max}$, and
+\[
+J(\pi)\;=\;\sum_{t=1}^T \mathbb{E}_{s_t\sim p_\pi(s_t)}[\,r(s_t)\,].
+\]
+We will use the standard inequality: for any two distributions $p,q$ over states and any bounded
+function $f$ with $\|f\|_\infty\le R_{\max}$,
+\begin{equation}
+\big|\mathbb{E}_{p}[f]-\mathbb{E}_{q}[f]\big|
+\;\le\; R_{\max}\,\mathrm{TV}(p,q)
+\;=\;\frac{R_{\max}}{2}\,\|p-q\|_1.
+\label{eq:tv_bound}
+\end{equation}
+From Q1.1 we have, for every fixed time step $t$,
+\begin{equation}
+\|p_{\pi^*}(s_t)-p_{\pi_\theta}(s_t)\|_1 \;\le\; 2T\varepsilon.
+\label{eq:q11}
+\end{equation}
+
+\subparagraph{(a) Last-state-only reward.}
+Here $r(s_t)=0$ for all $t<T$, so
+\[
+J(\pi)=\mathbb{E}_{s_T\sim p_\pi(s_T)}[r(s_T)].
+\]
+Therefore,
+\[
+J(\pi^*)-J(\pi_\theta)
+=\mathbb{E}_{p_{\pi^*}(s_T)}[r(s_T)]-\mathbb{E}_{p_{\pi_\theta}(s_T)}[r(s_T)]
+\]
+and by \eqref{eq:tv_bound} and \eqref{eq:q11},
+\[
+\big|J(\pi^*)-J(\pi_\theta)\big|
+\;\le\;\frac{R_{\max}}{2}\,\|p_{\pi^*}(s_T)-p_{\pi_\theta}(s_T)\|_1
+\;\le\;\frac{R_{\max}}{2}\,(2T\varepsilon)
+\;=\;R_{\max}T\varepsilon
+\;=\;O(T\varepsilon).
+\]
+
+\subparagraph{(b) Arbitrary reward.}
+For a general state-dependent reward,
+\[
+J(\pi^*)-J(\pi_\theta)
+=\sum_{t=1}^T\left(\mathbb{E}_{p_{\pi^*}(s_t)}[r(s_t)]-\mathbb{E}_{p_{\pi_\theta}(s_t)}[r(s_t)]\right).
+\]
+Taking absolute values and applying \eqref{eq:tv_bound} termwise,
+\[
+\big|J(\pi^*)-J(\pi_\theta)\big|
+\;\le\;\sum_{t=1}^T \frac{R_{\max}}{2}\,\|p_{\pi^*}(s_t)-p_{\pi_\theta}(s_t)\|_1.
+\]
+Using \eqref{eq:q11} for each $t$,
+\[
+\big|J(\pi^*)-J(\pi_\theta)\big|
+\;\le\;\sum_{t=1}^T \frac{R_{\max}}{2}\,(2T\varepsilon)
+\;=\;\sum_{t=1}^T R_{\max}T\varepsilon
+\;=\;R_{\max}T^2\varepsilon
+\;=\;O(T^2\varepsilon).
+\]
+
+
+
+\end{document}

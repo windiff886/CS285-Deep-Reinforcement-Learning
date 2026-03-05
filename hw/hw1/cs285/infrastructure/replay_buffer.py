@@ -18,10 +18,9 @@ class ReplayBuffer(object):
         self.terminals = None
 
     def __len__(self):
-        if self.obs:
-            return self.obs.shape[0]
-        else:
+        if self.obs is None:
             return 0
+        return self.obs.shape[0]
 
     def add_rollouts(self, paths, concat_rew=True):
 
@@ -59,4 +58,3 @@ class ReplayBuffer(object):
             self.terminals = np.concatenate(
                 [self.terminals, terminals]
             )[-self.max_size:]
-
