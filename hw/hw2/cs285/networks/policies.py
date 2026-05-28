@@ -60,6 +60,17 @@ class MLPPolicy(nn.Module):
         """Takes a single observation (as a numpy array) and returns a single action (as a numpy array)."""
         # TODO: implement get_action
         action = None
+        if self.discrete:
+            logits = self.logits_net(ptu.from_numpy(obs))
+            action_distribution = distributions.Categorical(logits=logits)
+            action = action_distribution.sample()
+            action = ptu.to_numpy(action)
+        else:
+            mean = self.mean_net(ptu.from_numpy(obs))
+            std = torch.exp(self.logstd)
+            action_distribution = distributions.Normal(mean, std)
+            action = action_distribution.sample()
+            action = ptu.to_numpy(action)
 
         return action
 
@@ -71,11 +82,13 @@ class MLPPolicy(nn.Module):
         """
         if self.discrete:
             # TODO: define the forward pass for a policy with a discrete action space.
-            pass
+            logits  = self.logits_net(obs)
+            return distributions.Categorical(logits=logits)
         else:
             # TODO: define the forward pass for a policy with a continuous action space.
-            pass
-        return None
+            mean = self.mean_net(obs)
+            std = torch.exp(self.logstd)
+            return distributions.Normal(mean, std)
 
     def update(self, obs: np.ndarray, actions: np.ndarray, *args, **kwargs) -> dict:
         """Performs one iteration of gradient descent on the provided batch of data."""
@@ -97,7 +110,15 @@ class MLPPolicyPG(MLPPolicy):
         advantages = ptu.from_numpy(advantages)
 
         # TODO: implement the policy gradient actor update.
-        loss = None
+        distribution = self.forward(obs)
+        log_prob = distribution.log_prob(actions)
+        if not self.discrete:
+            log_prob = log_prob.sum(dim=-1)
+        loss = -(log_prob * advantages).mean()
+
+        self.optimizer.zero_grad()
+        loss.backward()
+        self.optimizer.step()
 
         return {
             "Actor Loss": ptu.to_numpy(loss),

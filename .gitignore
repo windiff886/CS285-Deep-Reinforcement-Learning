@@ -42,5 +42,7 @@
 
 *.aux
 *.toc
+*.Windiff
 
 .idea/
+/**/data/
