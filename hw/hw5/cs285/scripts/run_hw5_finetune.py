@@ -18,8 +18,8 @@ from cs285.infrastructure import utils
 from cs285.infrastructure.logger import Logger
 from cs285.infrastructure.replay_buffer import ReplayBuffer
 
-from scripting_utils import make_logger, make_config
-from run_hw5_explore import visualize
+from cs285.scripts.scripting_utils import make_logger, make_config
+from cs285.scripts.run_hw5_explore import visualize
 
 MAX_NVIDEO = 2
 
@@ -58,27 +58,69 @@ def run_training_loop(config: dict, logger: Logger, args: argparse.Namespace):
     num_offline_steps = config["offline_steps"]
     num_online_steps = config["total_steps"] - num_offline_steps
 
+    # Load offline dataset for pre-training
+    with open(os.path.join(args.dataset_dir, f"{config['dataset_name']}.pkl"), "rb") as f:
+        offline_dataset = pickle.load(f)
+
     for step in tqdm.trange(config["total_steps"], dynamic_ncols=True):
-        # TODO(student): Borrow code from another online training script here. Only run the online training loop after `num_offline_steps` steps.
+        if step < num_offline_steps:
+            # Offline phase: train on pre-collected dataset
+            batch = offline_dataset.sample(config["batch_size"])
+            batch = ptu.from_numpy(batch)
 
-        # Main training loop
-        batch = replay_buffer.sample(config["batch_size"])
+            update_info = agent.update(
+                batch["observations"],
+                batch["actions"],
+                batch["rewards"],
+                batch["next_observations"],
+                batch["dones"],
+                step,
+            )
+        else:
+            # Online phase: interact with environment
+            if exploration_schedule is not None:
+                epsilon = exploration_schedule.value(step)
+                action = agent.get_action(observation, epsilon)
+            else:
+                epsilon = None
+                action = agent.get_action(observation)
 
-        # Convert to PyTorch tensors
-        batch = ptu.from_numpy(batch)
+            next_observation, reward, done, info = env.step(action)
+            next_observation = np.asarray(next_observation)
 
-        update_info = agent.update(
-            batch["observations"],
-            batch["actions"],
-            batch["rewards"] * (1 if config.get("use_reward", False) else 0),
-            batch["next_observations"],
-            batch["dones"],
-            step,
-        )
+            truncated = info.get("TimeLimit.truncated", False)
 
-        # Logging code
-        if epsilon is not None:
-            update_info["epsilon"] = epsilon
+            replay_buffer.insert(
+                observation=observation,
+                action=action,
+                reward=reward,
+                done=done and not truncated,
+                next_observation=next_observation,
+            )
+            recent_observations.append(observation)
+
+            if done:
+                observation = env.reset()
+                logger.log_scalar(info["episode"]["r"], "train_return", step)
+                logger.log_scalar(info["episode"]["l"], "train_ep_len", step)
+            else:
+                observation = next_observation
+
+            # Train on online data
+            batch = replay_buffer.sample(config["batch_size"])
+            batch = ptu.from_numpy(batch)
+
+            update_info = agent.update(
+                batch["observations"],
+                batch["actions"],
+                batch["rewards"],
+                batch["next_observations"],
+                batch["dones"],
+                step,
+            )
+
+            if epsilon is not None:
+                update_info["epsilon"] = epsilon
 
         if step % args.log_interval == 0:
             for k, v in update_info.items():
@@ -129,7 +171,7 @@ def run_training_loop(config: dict, logger: Logger, args: argparse.Namespace):
         env_pointmass, agent, replay_buffer.observations[: config["total_steps"]]
     )
     fig.suptitle("State coverage")
-    filename = os.path.join("exploration", f"{config['log_name']}.png")
+    filename = os.path.join("exploration_visualization", f"{config['log_name']}.png")
     fig.savefig(filename)
     print("Saved final heatmap to", filename)
 

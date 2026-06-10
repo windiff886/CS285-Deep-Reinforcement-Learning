@@ -31,22 +31,22 @@ class AWACAgent(DQNAgent):
         dones: torch.Tensor,
     ):
         with torch.no_grad():
-            # TODO(student): compute the actor distribution, then use it to compute E[Q(s, a)]
-            next_qa_values = ...
+            # Use the target critic for next Q values
+            next_qa_values = self.target_critic(next_observations)
 
-            # Use the actor to compute a critic backup
+            # Use the actor to compute a critic backup: V(s') = Σ π(a'|s') Q_target(s',a')
+            next_dist = self.actor(next_observations)
+            next_qs = (next_dist.probs * next_qa_values).sum(dim=1)
 
-            next_qs = ...
+            # TD target: r + γ * V(s') * (1 - done)
+            target_values = rewards + self.discount * next_qs * (1 - dones.float())
 
-            # TODO(student): Compute the TD target
-            target_values = ...
-
-        
-        # TODO(student): Compute Q(s, a) and loss similar to DQN
-        q_values = ...
+        # Compute Q(s, a) for taken actions
+        qa_values = self.critic(observations)
+        q_values = qa_values.gather(1, actions.unsqueeze(1)).squeeze(1)
         assert q_values.shape == target_values.shape
 
-        loss = ...
+        loss = self.critic_loss(q_values, target_values)
 
         return (
             loss,
@@ -68,11 +68,11 @@ class AWACAgent(DQNAgent):
         action_dist: Optional[torch.distributions.Categorical] = None,
     ):
         # TODO(student): compute the advantage of the actions compared to E[Q(s, a)]
-        qa_values = ...
-        q_values = ...
-        values = ...
+        qa_values = self.critic(observations)
+        q_values = qa_values.gather(1, actions.unsqueeze(1)).squeeze(1)
+        values = qa_values.mean(dim=1)
 
-        advantages = ...
+        advantages = (q_values - values)
         return advantages
 
     def update_actor(
@@ -81,7 +81,10 @@ class AWACAgent(DQNAgent):
         actions: torch.Tensor,
     ):
         # TODO(student): update the actor using AWAC
-        loss = ...
+        advantages = self.compute_advantage(observations, actions).detach()
+        dist = self.actor(observations)
+        log_prob = dist.log_prob(actions)
+        loss = - (log_prob * torch.exp(advantages/self.temperature)).mean()
 
         self.actor_optimizer.zero_grad()
         loss.backward()
